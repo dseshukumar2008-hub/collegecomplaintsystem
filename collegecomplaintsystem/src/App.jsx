@@ -8,10 +8,19 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 // --- MAIN APP COMPONENT ---
 export default function App() {
-  const [user, setUser] = useState(null); //user stores logged in user information.
-  const [token, setToken] = useState(sessionStorage.getItem('token') || null); //stores JWT token for authenticated API requests.
-  const [view, setView] = useState('home'); //This controls which page should be displayed.
-  const [authLoading, setAuthLoading] = useState(true);
+  const initialToken = sessionStorage.getItem('token') || null;
+  let initialUser = null;
+  try {
+    const rawUser = sessionStorage.getItem('user');
+    initialUser = initialToken && rawUser ? JSON.parse(rawUser) : null;
+  } catch {
+    initialUser = null;
+  }
+
+  const [user, setUser] = useState(initialUser); //user stores logged in user information.
+  const [token, setToken] = useState(initialToken); //stores JWT token for authenticated API requests.
+  const [view, setView] = useState(initialToken && initialUser ? 'dashboard' : 'home'); //This controls which page should be displayed.
+  const [authLoading, setAuthLoading] = useState(false);
   const [complaints, setComplaints] = useState([]); //This stores all complaints fetched from MongoDB.
 
   const fetchComplaints = async (authToken) => {
@@ -52,13 +61,16 @@ export default function App() {
 
         if (response.ok && data.success) {
           setUser(data.user);
+          sessionStorage.setItem('user', JSON.stringify(data.user));
           setToken(savedToken);
           await fetchComplaints(savedToken);
           setView('dashboard');
         } else if (response.status === 401 || response.status === 403 || response.status === 404) {
           sessionStorage.removeItem('token');
+          sessionStorage.removeItem('user');
           setUser(null);
           setToken(null);
+          setComplaints([]);
           setView('home');
         }
       } catch (err) {
@@ -75,6 +87,14 @@ export default function App() {
     if (authToken) {
       sessionStorage.setItem('token', authToken);
     }
+    if (userData) {
+      sessionStorage.setItem('user', JSON.stringify({
+        id: userData.id,
+        name: userData.name,
+        email: userData.email,
+        role: userData.role
+      }));
+    }
     setUser(userData);
     setToken(authToken || null);
     fetchComplaints(authToken);
@@ -83,6 +103,7 @@ export default function App() {
 
   const handleLogout = () => {
     sessionStorage.removeItem('token');
+    sessionStorage.removeItem('user');
     setUser(null);  //removes current user
     setToken(null); //clears JWT token
     setComplaints([]);
