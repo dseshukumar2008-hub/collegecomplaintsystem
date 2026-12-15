@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
+import { io } from 'socket.io-client';
 import { Home, Login, Register, AdminLogin } from './Home';
 import StudentDashboard, { AddComplaint } from './StudentDashboard';
 import AdminDashboard from './AdminDashboard';
@@ -101,6 +102,43 @@ export default function App() {
     restoreSession();
   }, []);
 
+  useEffect(() => {
+    const activeToken = token || sessionStorage.getItem('token');
+    if (!user || !activeToken) return;
+
+    const socket = io(API_URL, {
+      auth: { token: activeToken }
+    });
+
+    socket.on('connect', () => {
+      fetchComplaints(activeToken, user);
+    });
+
+    socket.on('complaint:updated', (updatedComplaint) => {
+      setComplaints((prev) => {
+        const updated = prev.map((c) => (c._id === updatedComplaint._id ? updatedComplaint : c));
+        const cacheKey = getComplaintsCacheKey(user);
+        if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
+        return updated;
+      });
+    });
+
+    socket.on('complaint:created', (newComplaint) => {
+      if (user.role !== 'admin') return;
+      setComplaints((prev) => {
+        if (prev.some((c) => c._id === newComplaint._id)) return prev;
+        const updated = [newComplaint, ...prev];
+        const cacheKey = getComplaintsCacheKey(user);
+        if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
+        return updated;
+      });
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [user?.id, user?.role, token]);
+
   const handleLogin = (userData, authToken) => {
     if (authToken) {
       sessionStorage.setItem('token', authToken);
@@ -153,7 +191,6 @@ export default function App() {
           if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
           return updated;
         });
-        toast.success('Complaint submitted successfully');
       } else {
         toast.error(data.message || 'Failed to submit complaint');
       }
@@ -163,6 +200,25 @@ export default function App() {
   };
 
   const updateComplaintStatus = async (id, newStatus, resolutionMessage) => {
+    const previousComplaints = complaints;
+
+    // Optimistic UI update
+    setComplaints((prev) => {
+      const updated = prev.map((c) =>
+        c._id === id
+          ? {
+              ...c,
+              status: newStatus,
+              ...(resolutionMessage !== undefined ? { resolutionMessage } : {}),
+              updatedAt: new Date().toISOString()
+            }
+          : c
+      );
+      const cacheKey = getComplaintsCacheKey(user);
+      if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
+      return updated;
+    });
+
     try {
       const activeToken = token || sessionStorage.getItem('token');
       const payload = { status: newStatus };
@@ -185,11 +241,16 @@ export default function App() {
           if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
           return updated;
         });
-        toast.success('Complaint status updated');
       } else {
+        setComplaints(previousComplaints);
+        const cacheKey = getComplaintsCacheKey(user);
+        if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(previousComplaints));
         toast.error(data.message || 'Failed to update complaint status');
       }
     } catch (err) {
+      setComplaints(previousComplaints);
+      const cacheKey = getComplaintsCacheKey(user);
+      if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(previousComplaints));
       toast.error('Unable to reach server while updating status');
     }
   };

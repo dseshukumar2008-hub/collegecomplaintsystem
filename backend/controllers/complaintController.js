@@ -60,6 +60,12 @@ const createComplaint = async (request, response) => {
       student: request.user.userId
     });
 
+    const io = request.app.get('io');
+    if (io) {
+      const populatedComplaint = await Complaint.findById(newComplaint._id).populate('student', 'name email');
+      io.to('admins').emit('complaint:created', populatedComplaint);
+    }
+
     return response.status(201).json({
       success: true,
       message: 'Complaint created successfully',
@@ -199,6 +205,13 @@ const updateComplaintStatus = async (request, response) => {
         success: false,
         message: 'Complaint not found'
       });
+    }
+
+    const io = request.app.get('io');
+    if (io && updatedComplaint.student) {
+      const studentId = updatedComplaint.student._id ? updatedComplaint.student._id.toString() : updatedComplaint.student.toString();
+      io.to(`student_${studentId}`).emit('complaint:updated', updatedComplaint);
+      io.to('admins').emit('complaint:updated', updatedComplaint);
     }
 
     return response.status(200).json({
