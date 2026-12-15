@@ -17,10 +17,10 @@ const authenticateToken = (request, response, next) => {
         response.status(401);
         response.send('Invalid JWT Token');
       } else {
-        userId: payload.userId,
-          request.user = {
-            role: payload.role
-          };
+        request.user = {
+          userId: payload.userId,
+          role: payload.role
+        };
         next();
       }
     });
