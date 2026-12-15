@@ -1,0 +1,192 @@
+import React, { useState, useEffect } from 'react';
+import toast, { Toaster } from 'react-hot-toast';
+import { Home, Login, Register, AdminLogin } from './Home';
+import StudentDashboard, { AddComplaint } from './StudentDashboard';
+import AdminDashboard from './AdminDashboard';
+
+// --- MAIN APP COMPONENT ---
+export default function App() {
+  const [user, setUser] = useState(null); //user stores logged in user information.
+  const [token, setToken] = useState(sessionStorage.getItem('token') || null); //stores JWT token for authenticated API requests.
+  const [view, setView] = useState('home'); //This controls which page should be displayed.
+  const [authLoading, setAuthLoading] = useState(true);
+  const [complaints, setComplaints] = useState([]); //This stores all complaints fetched from MongoDB.
+
+  const fetchComplaints = async (authToken) => {
+    if (!authToken) return;
+    try {
+      const response = await fetch('http://localhost:3000/api/complaints', {
+        headers: {
+          Authorization: `Bearer ${authToken}`
+        }
+      });
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setComplaints(data.data || []);
+      } else {
+        toast.error(data.message || 'Failed to load complaints');
+      }
+    } catch (err) {
+      toast.error('Unable to reach server while loading complaints');
+    }
+  };
+
+  useEffect(() => {
+    const restoreSession = async () => {
+      const savedToken = sessionStorage.getItem('token');
+      if (!savedToken) {
+        setAuthLoading(false);
+        return;
+      }
+
+      try {
+        const response = await fetch('http://localhost:3000/api/auth/me', {
+          headers: {
+            Authorization: `Bearer ${savedToken}`
+          }
+        });
+
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          setUser(data.user);
+          setToken(savedToken);
+          await fetchComplaints(savedToken);
+          setView('dashboard');
+        } else if (response.status === 401 || response.status === 403 || response.status === 404) {
+          sessionStorage.removeItem('token');
+          setUser(null);
+          setToken(null);
+          setView('home');
+        }
+      } catch (err) {
+        console.error('Session verification error:', err);
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+
+    restoreSession();
+  }, []);
+
+  const handleLogin = (userData, authToken) => {
+    if (authToken) {
+      sessionStorage.setItem('token', authToken);
+    }
+    setUser(userData);
+    setToken(authToken || null);
+    fetchComplaints(authToken);
+    setView('dashboard');
+  };
+
+  const handleLogout = () => {
+    sessionStorage.removeItem('token');
+    setUser(null);  //removes current user
+    setToken(null); //clears JWT token
+    setComplaints([]);
+    setView('home'); //redirects user to home page 
+  };
+
+  const addComplaint = async (complaint) => {
+    try {
+      const activeToken = token || sessionStorage.getItem('token');
+      const response = await fetch('http://localhost:3000/api/complaints', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${activeToken}`
+        },
+        body: JSON.stringify({
+          title: complaint.title,
+          category: complaint.category,
+          description: complaint.description
+        })
+      });
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setComplaints((prev) => [data.data, ...prev]);
+        toast.success('Complaint submitted successfully');
+      } else {
+        toast.error(data.message || 'Failed to submit complaint');
+      }
+    } catch (err) {
+      toast.error('Unable to reach server while submitting complaint');
+    }
+  };
+
+  const updateComplaintStatus = async (id, newStatus, resolutionMessage) => {
+    try {
+      const activeToken = token || sessionStorage.getItem('token');
+      const payload = { status: newStatus };
+      if (resolutionMessage !== undefined) {
+        payload.resolutionMessage = resolutionMessage;
+      }
+      const response = await fetch(`http://localhost:3000/api/complaints/${id}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${activeToken}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setComplaints((prev) => prev.map(c => (c._id === id ? data.data : c)));
+        toast.success('Complaint status updated');
+      } else {
+        toast.error(data.message || 'Failed to update complaint status');
+      }
+    } catch (err) {
+      toast.error('Unable to reach server while updating status');
+    }
+  };
+
+  //This function decides which page should be displayed.
+  const renderView = () => {
+    switch (view) {
+      case 'home':
+        return <Home setView={setView} />;
+      case 'login':
+        return <Login handleLogin={handleLogin} setView={setView} />; //Displays Login page and passes functions as props.
+      case 'register':
+        return <Register setView={setView} />;
+      case 'admin-login':
+        return <AdminLogin handleLogin={handleLogin} setView={setView} />;
+      case 'dashboard':
+        return user?.role === 'admin' //Displays dashboard depending on user role.
+          ? <AdminDashboard complaints={complaints} updateStatus={updateComplaintStatus} logout={handleLogout} />
+          : <StudentDashboard user={user} complaints={complaints} addComplaint={addComplaint} logout={handleLogout} setView={setView} />;
+      case 'add-complaint':
+        return <AddComplaint addComplaint={addComplaint} setView={setView} />;
+      default:
+        return <Home setView={setView} />;
+    }
+  };
+  
+  //Displays the selected page inside main container.
+  return (
+    <div className="app-container">
+      <Toaster position="top-right" />
+      {authLoading ? <LoadingSpinner /> : renderView()}
+    </div>
+  );
+}
+
+function LoadingSpinner() {
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        width: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: '#f8fafc'
+      }}
+    >
+      <div className="animate-spin"></div>
+      <p style={{ marginTop: '20px', color: '#64748b', fontSize: '14px', fontWeight: '500' }}>Loading...</p>
+    </div>
+  );
+}
