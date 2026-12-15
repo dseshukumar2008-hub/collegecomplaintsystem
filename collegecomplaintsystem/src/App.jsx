@@ -4,6 +4,8 @@ import { Home, Login, Register, AdminLogin } from './Home';
 import StudentDashboard, { AddComplaint } from './StudentDashboard';
 import AdminDashboard from './AdminDashboard';
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
 // --- MAIN APP COMPONENT ---
 export default function App() {
   const [user, setUser] = useState(null); //user stores logged in user information.
@@ -15,7 +17,7 @@ export default function App() {
   const fetchComplaints = async (authToken) => {
     if (!authToken) return;
     try {
-      const response = await fetch('http://localhost:3000/api/complaints', {
+      const response = await fetch(`${API_URL}/api/complaints`, {
         headers: {
           Authorization: `Bearer ${authToken}`
         }
@@ -40,7 +42,7 @@ export default function App() {
       }
 
       try {
-        const response = await fetch('http://localhost:3000/api/auth/me', {
+        const response = await fetch(`${API_URL}/api/auth/me`, {
           headers: {
             Authorization: `Bearer ${savedToken}`
           }
@@ -90,7 +92,7 @@ export default function App() {
   const addComplaint = async (complaint) => {
     try {
       const activeToken = token || sessionStorage.getItem('token');
-      const response = await fetch('http://localhost:3000/api/complaints', {
+      const response = await fetch(`${API_URL}/api/complaints`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -121,7 +123,7 @@ export default function App() {
       if (resolutionMessage !== undefined) {
         payload.resolutionMessage = resolutionMessage;
       }
-      const response = await fetch(`http://localhost:3000/api/complaints/${id}/status`, {
+      const response = await fetch(`${API_URL}/api/complaints/${id}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
