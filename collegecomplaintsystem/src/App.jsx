@@ -6,6 +6,8 @@ import AdminDashboard from './AdminDashboard';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
+const getComplaintsCacheKey = (u) => (u && u.id && u.role ? `complaints_${u.role}_${u.id}` : null);
+
 // --- MAIN APP COMPONENT ---
 export default function App() {
   const initialToken = sessionStorage.getItem('token') || null;
@@ -17,13 +19,22 @@ export default function App() {
     initialUser = null;
   }
 
+  let initialComplaints = [];
+  try {
+    const cacheKey = getComplaintsCacheKey(initialUser);
+    const rawComplaints = cacheKey ? sessionStorage.getItem(cacheKey) : null;
+    initialComplaints = rawComplaints ? JSON.parse(rawComplaints) : [];
+  } catch {
+    initialComplaints = [];
+  }
+
   const [user, setUser] = useState(initialUser); //user stores logged in user information.
   const [token, setToken] = useState(initialToken); //stores JWT token for authenticated API requests.
   const [view, setView] = useState(initialToken && initialUser ? 'dashboard' : 'home'); //This controls which page should be displayed.
   const [authLoading, setAuthLoading] = useState(false);
-  const [complaints, setComplaints] = useState([]); //This stores all complaints fetched from MongoDB.
+  const [complaints, setComplaints] = useState(initialComplaints); //This stores all complaints fetched from MongoDB.
 
-  const fetchComplaints = async (authToken) => {
+  const fetchComplaints = async (authToken, targetUser = user) => {
     if (!authToken) return;
     try {
       const response = await fetch(`${API_URL}/api/complaints`, {
@@ -33,7 +44,12 @@ export default function App() {
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        setComplaints(data.data || []);
+        const fresh = data.data || [];
+        setComplaints(fresh);
+        const cacheKey = getComplaintsCacheKey(targetUser);
+        if (cacheKey) {
+          sessionStorage.setItem(cacheKey, JSON.stringify(fresh));
+        }
       } else {
         toast.error(data.message || 'Failed to load complaints');
       }
@@ -63,9 +79,11 @@ export default function App() {
           setUser(data.user);
           sessionStorage.setItem('user', JSON.stringify(data.user));
           setToken(savedToken);
-          await fetchComplaints(savedToken);
+          await fetchComplaints(savedToken, data.user);
           setView('dashboard');
         } else if (response.status === 401 || response.status === 403 || response.status === 404) {
+          const cacheKey = getComplaintsCacheKey(initialUser);
+          if (cacheKey) sessionStorage.removeItem(cacheKey);
           sessionStorage.removeItem('token');
           sessionStorage.removeItem('user');
           setUser(null);
@@ -97,11 +115,13 @@ export default function App() {
     }
     setUser(userData);
     setToken(authToken || null);
-    fetchComplaints(authToken);
+    fetchComplaints(authToken, userData);
     setView('dashboard');
   };
 
   const handleLogout = () => {
+    const cacheKey = getComplaintsCacheKey(user);
+    if (cacheKey) sessionStorage.removeItem(cacheKey);
     sessionStorage.removeItem('token');
     sessionStorage.removeItem('user');
     setUser(null);  //removes current user
@@ -127,7 +147,12 @@ export default function App() {
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        setComplaints((prev) => [data.data, ...prev]);
+        setComplaints((prev) => {
+          const updated = [data.data, ...prev];
+          const cacheKey = getComplaintsCacheKey(user);
+          if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
+          return updated;
+        });
         toast.success('Complaint submitted successfully');
       } else {
         toast.error(data.message || 'Failed to submit complaint');
@@ -154,7 +179,12 @@ export default function App() {
       });
       const data = await response.json();
       if (response.ok && data.success) {
-        setComplaints((prev) => prev.map(c => (c._id === id ? data.data : c)));
+        setComplaints((prev) => {
+          const updated = prev.map(c => (c._id === id ? data.data : c));
+          const cacheKey = getComplaintsCacheKey(user);
+          if (cacheKey) sessionStorage.setItem(cacheKey, JSON.stringify(updated));
+          return updated;
+        });
         toast.success('Complaint status updated');
       } else {
         toast.error(data.message || 'Failed to update complaint status');
